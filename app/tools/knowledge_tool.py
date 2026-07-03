@@ -47,6 +47,12 @@ def retrieve_knowledge(query: str) -> Tuple[str, List[Document]]:
         logger.error(f"知识检索工具调用失败: {e}")
         return f"检索知识时发生错误: {str(e)}", []
 
+retrieve_knowledge.description = (
+    "Search stable external knowledge in Milvus, such as FAQ, academic papers, "
+    "uploaded notes and technical docs. Do not use this tool for user preferences "
+    "or habits; those are provided by the Markdown entity memory."
+)
+
 
 def format_docs(docs: List[Document]) -> str:
     """
