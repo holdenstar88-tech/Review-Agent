@@ -6,11 +6,13 @@
         this.isStreaming = false;
         this.currentChatHistory = [];
         this.theme = localStorage.getItem('review_agent_theme') || 'light';
+        this.historySearchTimer = null;
 
         this.initializeElements();
         this.bindEvents();
         this.applyTheme();
         this.updateUI();
+        this.refreshChatSessions();
     }
 
     initializeElements() {
@@ -29,12 +31,15 @@
         this.welcomeGreeting = document.getElementById('welcomeGreeting');
         this.loadingOverlay = document.getElementById('loadingOverlay');
         this.themeToggleBtn = document.getElementById('themeToggleBtn');
+        this.chatHistoryList = document.getElementById('chatHistoryList');
+        this.historySearchInput = document.getElementById('historySearchInput');
     }
 
     bindEvents() {
         this.newChatBtn?.addEventListener('click', () => this.newChat());
         this.reviewBtn?.addEventListener('click', () => this.triggerReview());
         this.themeToggleBtn?.addEventListener('click', () => this.toggleTheme());
+        this.historySearchInput?.addEventListener('input', () => this.scheduleHistorySearch());
         this.sendButton?.addEventListener('click', () => this.sendMessage());
         this.messageInput?.addEventListener('keydown', (event) => {
             if (event.key === 'Enter' && !event.shiftKey) {
@@ -108,6 +113,7 @@
         if (this.chatMessages) this.chatMessages.innerHTML = '';
         if (this.messageInput) this.messageInput.value = '';
         this.welcomeGreeting?.classList.remove('hidden');
+        this.refreshChatSessions();
     }
 
     async sendMessage() {
@@ -131,6 +137,7 @@
         } finally {
             this.isStreaming = false;
             this.updateUI();
+            this.refreshChatSessions();
         }
     }
 
@@ -179,7 +186,79 @@
         } finally {
             this.isStreaming = false;
             this.updateUI();
+            this.refreshChatSessions();
         }
+    }
+
+    scheduleHistorySearch() {
+        clearTimeout(this.historySearchTimer);
+        this.historySearchTimer = setTimeout(() => this.refreshChatSessions(), 250);
+    }
+
+    async refreshChatSessions() {
+        if (!this.chatHistoryList) return;
+        const query = this.historySearchInput?.value.trim() || '';
+        try {
+            const response = await fetch(`${this.apiBaseUrl}/chat/sessions?q=${encodeURIComponent(query)}&limit=50`);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const payload = await response.json();
+            const sessions = payload?.data?.sessions || [];
+            this.renderChatSessions(sessions);
+        } catch (error) {
+            this.chatHistoryList.innerHTML = `<div class="history-empty">历史对话暂不可用</div>`;
+        }
+    }
+
+    renderChatSessions(sessions) {
+        if (!this.chatHistoryList) return;
+        if (!sessions.length) {
+            this.chatHistoryList.innerHTML = `<div class="history-empty">暂无历史对话</div>`;
+            return;
+        }
+
+        this.chatHistoryList.innerHTML = '';
+        sessions.forEach((session) => {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = `history-item ${session.id === this.sessionId ? 'active' : ''}`;
+            item.innerHTML = `
+                <div class="history-item-content">
+                    <div class="history-item-title">${this.escapeHtml(session.title || '新对话')}</div>
+                    <div class="history-item-time">${this.formatHistoryTime(session.updated_at)}</div>
+                </div>
+            `;
+            item.addEventListener('click', () => this.loadSession(session.id));
+            this.chatHistoryList.appendChild(item);
+        });
+    }
+
+    async loadSession(sessionId) {
+        if (!sessionId || this.isStreaming) return;
+        try {
+            const response = await fetch(`${this.apiBaseUrl}/chat/session/${encodeURIComponent(sessionId)}`);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const payload = await response.json();
+            const history = payload?.history || [];
+            this.sessionId = sessionId;
+            this.currentChatHistory = [];
+            if (this.chatMessages) this.chatMessages.innerHTML = '';
+            history.forEach((message) => {
+                this.addMessage(message.role === 'user' ? 'user' : 'assistant', message.content || '');
+            });
+            if (!history.length) {
+                this.welcomeGreeting?.classList.remove('hidden');
+            }
+            this.refreshChatSessions();
+        } catch (error) {
+            this.addMessage('assistant', `加载历史对话失败：${error.message}`);
+        }
+    }
+
+    formatHistoryTime(value) {
+        if (!value) return '';
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return '';
+        return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
     }
 
     async consumeSse(response, loadingElement) {
