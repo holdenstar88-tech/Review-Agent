@@ -12,6 +12,7 @@ from langgraph.graph import END, StateGraph
 from loguru import logger
 
 from app.agent.aiops import PlanExecuteState, executor, planner, replanner
+from app.services.entity_memory_service import entity_memory_service
 
 
 NODE_PLANNER = "planner"
@@ -120,6 +121,7 @@ class ReviewAgentService:
             remaining_plan = final_values.get("plan", [])
             analysis = self._format_analysis(past_steps)
             solution_plan = self._extract_solution_plan(past_steps, remaining_plan)
+            entity_memory_service.update_from_conversation(user_input, summary)
 
             yield {
                 "type": "complete",
@@ -148,6 +150,8 @@ class ReviewAgentService:
 
     def _build_review_task(self, question: str) -> str:
         problem = question.strip() or "请结合当前会话和知识库，分析用户遇到的学习或技术问题并给出解决方案。"
+        memory_context = entity_memory_service.build_context_block()
+        problem = f"用户长期偏好与习惯记忆：\n{memory_context}\n\n用户问题：\n{problem}"
         return dedent(
             f"""
             你是 Review Agent，需要帮助用户解决个人学习或技术问题。

@@ -20,6 +20,7 @@ from typing_extensions import TypedDict
 from langchain_qwq import ChatQwen
 
 from app.config import config
+from app.services.entity_memory_service import entity_memory_service
 from app.tools import get_current_time, retrieve_knowledge
 
 
@@ -232,6 +233,13 @@ class RagAgentService:
             请根据用户的问题，灵活使用可用工具，提供高质量的帮助。
         """).strip()
 
+    def _build_messages(self, question: str) -> list[BaseMessage]:
+        memory_context = entity_memory_service.build_context_block()
+        return [
+            SystemMessage(content=f"{self.system_prompt}\n\n{memory_context}"),
+            HumanMessage(content=question),
+        ]
+
     async def query(
         self,
         question: str,
@@ -254,7 +262,7 @@ class RagAgentService:
 
             # 构建消息列表（系统提示 + 用户问题）
             messages = [
-                SystemMessage(content=self.system_prompt),
+                SystemMessage(content=f"{self.system_prompt}\n\n{entity_memory_service.build_context_block()}"),
                 HumanMessage(content=question)
             ]
 
@@ -285,6 +293,7 @@ class RagAgentService:
                     logger.info(f"[会话 {session_id}] Agent 调用了工具: {tool_names}")
 
                 logger.info(f"[会话 {session_id}] RAG Agent 查询完成（非流式）")
+                entity_memory_service.update_from_conversation(question, answer)
                 return answer
 
             logger.warning(f"[会话 {session_id}] Agent 返回结果为空")
@@ -318,7 +327,7 @@ class RagAgentService:
 
             # 构建消息列表（系统提示 + 用户问题）
             messages = [
-                SystemMessage(content=self.system_prompt),
+                SystemMessage(content=f"{self.system_prompt}\n\n{entity_memory_service.build_context_block()}"),
                 HumanMessage(content=question)
             ]
 
@@ -362,6 +371,7 @@ class RagAgentService:
                     }
 
             yield {"type": "complete", "data": {"answer": full_answer}}
+            entity_memory_service.update_from_conversation(question, full_answer)
 
         except Exception as e:
             logger.error(f"[会话 {session_id}] RAG Agent 查询失败（流式）: {e}")

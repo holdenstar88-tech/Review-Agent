@@ -4,8 +4,10 @@ from pathlib import Path
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from app.services.vector_index_service import vector_index_service
+from app.services.vector_search_service import vector_search_service
 from loguru import logger
 
 router = APIRouter()
@@ -16,6 +18,11 @@ UPLOAD_DIR = Path("./uploads")
 ALLOWED_EXTENSIONS = ["txt", "md"]
 # 单个文件支持最大大小
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
+
+
+class SearchRequest(BaseModel):
+    query: str = Field(..., description="Search query")
+    top_k: int = Field(3, ge=1, le=20, description="Number of results to return")
 
 
 @router.post("/upload")
@@ -126,6 +133,32 @@ async def index_directory(directory_path: str = None):
     except Exception as e:
         logger.error(f"索引目录失败: {e}")
         raise HTTPException(status_code=500, detail=f"索引目录失败: {e}")
+
+
+@router.post("/search")
+async def search_knowledge(request: SearchRequest):
+    """Search external knowledge chunks stored in Milvus."""
+
+    try:
+        results = vector_search_service.search_similar_documents(
+            query=request.query,
+            top_k=request.top_k,
+        )
+        return JSONResponse(
+            status_code=200,
+            content={
+                "code": 200,
+                "message": "success",
+                "data": {
+                    "query": request.query,
+                    "top_k": request.top_k,
+                    "results": [item.to_dict() for item in results],
+                },
+            },
+        )
+    except Exception as e:
+        logger.error(f"Search failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Search failed: {e}")
 
 
 def _get_file_extension(filename: str) -> str:
