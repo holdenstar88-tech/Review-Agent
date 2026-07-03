@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException
 from sse_starlette.sse import EventSourceResponse
 from app.models.request import ChatRequest, ClearRequest
 from app.models.response import SessionInfoResponse, ApiResponse
+from app.services.conversation_history_service import conversation_history_service
 from app.services.rag_agent_service import _format_exception, rag_agent_service
 from loguru import logger
 
@@ -191,6 +192,25 @@ async def clear_session(request: ClearRequest):
 
     except Exception as e:
         logger.error(f"清空会话错误: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/chat/sessions")
+async def list_chat_sessions(q: str = "", limit: int = 50):
+    """List persisted chat sessions, optionally filtering by title."""
+
+    try:
+        sessions = conversation_history_service.list_sessions(title_query=q, limit=limit)
+        return {
+            "code": 200,
+            "message": "success",
+            "data": {
+                "sessions": sessions,
+                "query": q,
+            },
+        }
+    except Exception as e:
+        logger.error(f"鑾峰彇浼氳瘽鍒楄〃閿欒: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 

@@ -12,6 +12,7 @@ from loguru import logger
 from app.api import aiops, chat, file, health
 from app.config import config
 from app.core.milvus_client import milvus_manager
+from app.services.conversation_history_service import conversation_history_service
 
 
 @asynccontextmanager
@@ -27,6 +28,7 @@ async def lifespan(app: FastAPI):
     logger.info("Connecting Milvus...")
     milvus_manager.connect()
     logger.info("Milvus connected")
+    conversation_history_service.ensure_schema()
     logger.info("=" * 60)
 
     yield

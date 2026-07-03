@@ -20,6 +20,7 @@ from typing_extensions import TypedDict
 from langchain_qwq import ChatQwen
 
 from app.config import config
+from app.services.conversation_history_service import conversation_history_service
 from app.services.entity_memory_service import entity_memory_service
 from app.tools import get_current_time, retrieve_knowledge
 
@@ -257,6 +258,8 @@ class RagAgentService:
         """
         try:
             await self._initialize_agent()
+            conversation_history_service.create_or_touch_session(session_id)
+            conversation_history_service.add_message(session_id, "user", question)
 
             logger.info(f"[会话 {session_id}] RAG Agent 收到查询（非流式）: {question}")
 
@@ -293,6 +296,8 @@ class RagAgentService:
                     logger.info(f"[会话 {session_id}] Agent 调用了工具: {tool_names}")
 
                 logger.info(f"[会话 {session_id}] RAG Agent 查询完成（非流式）")
+                conversation_history_service.add_message(session_id, "assistant", answer)
+                await self._ensure_session_title(session_id, question, answer)
                 entity_memory_service.update_from_conversation(question, answer)
                 return answer
 
@@ -322,6 +327,8 @@ class RagAgentService:
         """
         try:
             await self._initialize_agent()
+            conversation_history_service.create_or_touch_session(session_id)
+            conversation_history_service.add_message(session_id, "user", question)
 
             logger.info(f"[会话 {session_id}] RAG Agent 收到查询（流式）: {question}")
 
@@ -371,6 +378,8 @@ class RagAgentService:
                     }
 
             yield {"type": "complete", "data": {"answer": full_answer}}
+            conversation_history_service.add_message(session_id, "assistant", full_answer)
+            await self._ensure_session_title(session_id, question, full_answer)
             entity_memory_service.update_from_conversation(question, full_answer)
 
         except Exception as e:
@@ -380,6 +389,28 @@ class RagAgentService:
                 "data": str(e)
             }
             raise
+
+    async def _ensure_session_title(self, session_id: str, question: str, answer: str) -> None:
+        if not conversation_history_service.should_generate_title(session_id):
+            return
+
+        fallback = self._fallback_title(question)
+        try:
+            title_prompt = (
+                "请根据下面这一轮对话，为会话生成一个简洁主题标题。"
+                "要求：中文为主，最多15个字，不要引号，不要句号。\n\n"
+                f"用户问题：{question[:800]}\n\n助手回答：{answer[:1200]}"
+            )
+            response = await self.model.ainvoke([HumanMessage(content=title_prompt)])
+            title = response.content if hasattr(response, "content") else str(response)
+            conversation_history_service.update_title(session_id, title or fallback)
+        except Exception as exc:
+            logger.warning("Failed to generate session title via model: {}", exc)
+            conversation_history_service.update_title(session_id, fallback)
+
+    def _fallback_title(self, question: str) -> str:
+        clean = " ".join(question.strip().split())
+        return clean[:18] or "新对话"
 
     def get_session_history(self, session_id: str) -> list:
         """
@@ -392,6 +423,10 @@ class RagAgentService:
             list: 消息历史列表 [{"role": "user|assistant", "content": "...", "timestamp": "..."}]
         """
         try:
+            persisted_history = conversation_history_service.get_messages(session_id)
+            if persisted_history:
+                logger.info(f"Loaded persisted chat history: {session_id}, messages={len(persisted_history)}")
+                return persisted_history
             # 使用 checkpointer 的 get 方法获取最新的检查点
             config = {"configurable": {"thread_id": session_id}}
             
@@ -458,6 +493,7 @@ class RagAgentService:
         """
         try:
             # 使用 checkpointer 的 delete_thread 方法删除该 thread 的所有检查点
+            conversation_history_service.clear_session(session_id)
             self.checkpointer.delete_thread(session_id)
             
             logger.info(f"已清除会话历史: {session_id}")

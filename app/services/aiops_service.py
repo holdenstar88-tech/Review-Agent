@@ -9,9 +9,13 @@ from typing import Any, AsyncGenerator, Dict, List, Tuple
 
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
+from langchain_core.messages import HumanMessage
+from langchain_qwq import ChatQwen
 from loguru import logger
 
 from app.agent.aiops import PlanExecuteState, executor, planner, replanner
+from app.config import config
+from app.services.conversation_history_service import conversation_history_service
 from app.services.entity_memory_service import entity_memory_service
 
 
@@ -26,6 +30,13 @@ class ReviewAgentService:
     def __init__(self):
         self.checkpointer = MemorySaver()
         self.graph = self._build_graph()
+        self.title_model = ChatQwen(
+            model=config.rag_model,
+            api_key=config.dashscope_api_key,
+            base_url=config.dashscope_api_base,
+            temperature=0.2,
+            streaming=False,
+        )
         logger.info("Review Agent service initialized")
 
     def _build_graph(self):
@@ -92,6 +103,8 @@ class ReviewAgentService:
         logger.info(f"[session {session_id}] Review workflow started")
 
         try:
+            conversation_history_service.create_or_touch_session(session_id)
+            conversation_history_service.add_message(session_id, "user", user_input, {"mode": "review"})
             initial_state: PlanExecuteState = {
                 "input": user_input,
                 "plan": [],
@@ -121,6 +134,8 @@ class ReviewAgentService:
             remaining_plan = final_values.get("plan", [])
             analysis = self._format_analysis(past_steps)
             solution_plan = self._extract_solution_plan(past_steps, remaining_plan)
+            conversation_history_service.add_message(session_id, "assistant", summary, {"mode": "review"})
+            await self._ensure_session_title(session_id, user_input, summary)
             entity_memory_service.update_from_conversation(user_input, summary)
 
             yield {
@@ -179,6 +194,28 @@ class ReviewAgentService:
         if final_state and final_state.values:
             return dict(final_state.values)
         return {}
+
+    async def _ensure_session_title(self, session_id: str, question: str, answer: str) -> None:
+        if not conversation_history_service.should_generate_title(session_id):
+            return
+
+        fallback = self._fallback_title(question)
+        try:
+            prompt = (
+                "请根据下面这一轮 Review Agent 对话，为会话生成一个简洁主题标题。"
+                "要求：中文为主，最多15个字，不要引号，不要句号。\n\n"
+                f"用户问题：{question[:800]}\n\n助手回答：{answer[:1200]}"
+            )
+            response = await self.title_model.ainvoke([HumanMessage(content=prompt)])
+            title = response.content if hasattr(response, "content") else str(response)
+            conversation_history_service.update_title(session_id, title or fallback)
+        except Exception as exc:
+            logger.warning("Failed to generate review session title via model: {}", exc)
+            conversation_history_service.update_title(session_id, fallback)
+
+    def _fallback_title(self, question: str) -> str:
+        clean = " ".join(question.strip().split())
+        return clean[:18] or "新对话"
 
     def _format_planner_event(self, state: Dict[str, Any] | None) -> Dict[str, Any]:
         if not state:
