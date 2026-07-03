@@ -65,6 +65,9 @@ volumes/
 uploads/
 *.tmp
 
+# Runtime memory
+data/entity_memory/
+
 # OS
 .DS_Store
 Thumbs.db

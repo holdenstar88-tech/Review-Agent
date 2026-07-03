@@ -1,54 +1,33 @@
 # MCP Servers
 
-这些 MCP 服务为 Review Agent 提供可选工具能力。当前实现仍以模拟数据为主，可用于学习问题分析、日志检索、技术排查和扩展工具调用演示。
+These optional MCP services let Review Agent call external tools during Chat
+ReAct and Plan-Execute-RePlan workflows.
 
-## 服务列表
+## Servers
 
-### CLS Server (`cls_server.py`)
+- CLS logs: `python mcp_servers/cls_server.py` at `http://localhost:8003/mcp`
+- Monitor metrics: `python mcp_servers/monitor_server.py` at `http://localhost:8004/mcp`
+- MySQL read-only queries: `python mcp_servers/mysql_server.py` at `http://localhost:8005/mcp`
+- Web search and URL fetch: `python mcp_servers/web_search_server.py` at `http://localhost:8006/mcp`
 
-日志查询服务，默认端口 `8003`。
+Set `ENABLE_MCP=true` in `.env` after starting the servers you want to expose.
 
-主要工具：
+## MySQL Tools
 
-- `get_current_timestamp`
-- `get_topic_info_by_name`
-- `search_log`
-- `search_service_logs`
-- `analyze_log_pattern`
+- `mysql_health_check`
+- `list_mysql_tables`
+- `describe_mysql_table`
+- `query_mysql`
 
-### Monitor Server (`monitor_server.py`)
+The MySQL server rejects mutating SQL and only allows one read-only statement per
+tool call. Configure it with `MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`,
+`MYSQL_PASSWORD`, and `MYSQL_DATABASE`.
 
-监控与历史信息服务，默认端口 `8004`。
+## Web Search Tools
 
-主要工具：
+- `web_search`
+- `fetch_url_text`
 
-- `query_cpu_metrics`
-- `query_memory_metrics`
-- `query_process_list`
-- `search_historical_tickets`
-- `get_service_info`
-- `list_all_services`
-
-## 启动
-
-```powershell
-python mcp_servers/cls_server.py
-python mcp_servers/monitor_server.py
-```
-
-## Review Agent 使用场景
-
-```text
-用户: LangGraph 工具调用结果没有进入最终回答，应该怎么排查？
-
-Agent 可执行:
-1. retrieve_knowledge() 检索内部笔记和报错记录
-2. search_log() 查询相关日志样例
-3. search_historical_tickets() 查找历史问题记录
-4. analyze_log_pattern() 分析错误模式
-5. 结合检索结果生成问题分析、解决步骤和复习建议
-```
-
-## 说明
-
-当前 MCP 服务返回模拟数据。生产环境需要替换为真实日志平台、数据库、搜索服务或学习资料系统的 API。
+The search server uses DuckDuckGo instant answers by default. Results can be
+sparse for niche queries, so the Agent should state when external evidence is
+insufficient.

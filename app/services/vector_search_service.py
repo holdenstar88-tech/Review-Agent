@@ -1,31 +1,27 @@
-"""向量检索服务模块"""
+"""Milvus similarity search service."""
+
+from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from langchain_core.documents import Document
 from loguru import logger
 from pymilvus import Collection
 
 from app.core.milvus_client import milvus_manager
-from app.services.vector_embedding_service import vector_embedding_service
+from app.services.vector_embedding_service import get_vector_embedding_service
 
 
 class SearchResult:
-    """搜索结果类"""
+    """Search result item."""
 
-    def __init__(
-        self,
-        id: str,
-        content: str,
-        score: float,
-        metadata: Dict[str, Any],
-    ):
+    def __init__(self, id: str, content: str, score: float, metadata: Dict[str, Any]):
         self.id = id
         self.content = content
         self.score = score
         self.metadata = metadata
 
     def to_dict(self) -> Dict[str, Any]:
-        """转换为字典"""
         return {
             "id": self.id,
             "content": self.content,
@@ -35,43 +31,38 @@ class SearchResult:
 
 
 class VectorSearchService:
-    """向量检索服务 - 负责从 Milvus 中搜索相似向量"""
+    """Search similar documents from Milvus."""
 
-    def __init__(self):
-        """初始化向量检索服务"""
-        logger.info("向量检索服务初始化完成")
+    def __init__(self) -> None:
+        self.collection: Collection | None = None
+        logger.info("Vector search service initialized")
+
+    def _ensure_collection(self) -> Collection:
+        if self.collection is not None:
+            return self.collection
+        milvus_manager.connect()
+        self.collection = milvus_manager.get_collection()
+        return self.collection
 
     def search_similar_documents(self, query: str, top_k: int = 3) -> List[SearchResult]:
-        """
-        搜索相似文档
+        if not query or not query.strip():
+            raise ValueError("Query text cannot be empty")
+        if top_k <= 0:
+            raise ValueError("top_k must be greater than 0")
 
-        Args:
-            query: 查询文本
-            top_k: 返回最相似的K个结果
-
-        Returns:
-            List[SearchResult]: 搜索结果列表
-
-        Raises:
-            RuntimeError: 搜索失败时抛出
-        """
         try:
-            logger.info(f"开始搜索相似文档, 查询: {query}, topK: {top_k}")
+            logger.info("Searching similar documents, query={}, topK={}", query, top_k)
 
-            # 1. 将查询文本向量化
-            query_vector = vector_embedding_service.embed_query(query)
-            logger.debug(f"查询向量生成成功, 维度: {len(query_vector)}")
+            query_vector = get_vector_embedding_service().embed_query(query)
+            logger.debug("Query embedding generated, dimension={}", len(query_vector))
 
-            # 2. 获取 collection
-            collection: Collection = milvus_manager.get_collection()
+            collection = self._ensure_collection()
 
-            # 3. 构建搜索参数
             search_params = {
-                "metric_type": "L2",  # 欧氏距离
+                "metric_type": "L2",
                 "params": {"nprobe": 10},
             }
 
-            # 4. 执行搜索
             results = collection.search(
                 data=[query_vector],
                 anns_field="vector",
@@ -80,25 +71,23 @@ class VectorSearchService:
                 output_fields=["id", "content", "metadata"],
             )
 
-            # 5. 解析搜索结果
-            search_results = []
+            search_results: List[SearchResult] = []
             for hits in results:
                 for hit in hits:
-                    result = SearchResult(
-                        id=hit.entity.get("id"),
-                        content=hit.entity.get("content"),
-                        score=hit.distance,  # L2 距离，越小越相似
-                        metadata=hit.entity.get("metadata", {}),
+                    search_results.append(
+                        SearchResult(
+                            id=hit.entity.get("id"),
+                            content=hit.entity.get("content"),
+                            score=hit.distance,
+                            metadata=hit.entity.get("metadata", {}),
+                        )
                     )
-                    search_results.append(result)
 
-            logger.info(f"搜索完成, 找到 {len(search_results)} 个相似文档")
+            logger.info("Search complete, found {} documents", len(search_results))
             return search_results
+        except Exception as exc:
+            logger.error("Search failed: {}", exc)
+            raise RuntimeError(f"Search failed: {exc}") from exc
 
-        except Exception as e:
-            logger.error(f"搜索相似文档失败: {e}")
-            raise RuntimeError(f"搜索失败: {e}") from e
 
-
-# 全局单例
 vector_search_service = VectorSearchService()

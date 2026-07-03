@@ -1,0 +1,3 @@
+{"id":"rag-001","query":"内存使用率持续超过85%时应该如何排查？","expected_sources":["memory_high_usage.md"],"expected_terms":["内存","85%","排查"]}
+{"id":"rag-002","query":"CPU 使用率过高时有哪些常见原因？","expected_sources":["cpu_high_usage.md"],"expected_terms":["CPU","进程","查询"]}
+{"id":"rag-003","query":"服务不可用应该先检查哪些方面？","expected_sources":["service_unavailable.md"],"expected_terms":["服务","日志","依赖"]}

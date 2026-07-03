@@ -1,21 +1,18 @@
-"""向量嵌入服务模块 - 基于 LangChain Embeddings 标准接口"""
+"""DashScope embedding service used by Milvus indexing and search."""
+
+from __future__ import annotations
 
 from typing import List
 
 from langchain_core.embeddings import Embeddings
-from openai import OpenAI
 from loguru import logger
+from openai import OpenAI
 
 from app.config import config
 
 
 class DashScopeEmbeddings(Embeddings):
-    """阿里云 DashScope Text Embedding (OpenAI 兼容模式)
-    
-    实现 LangChain 标准 Embeddings 接口:
-    - embed_documents(texts: List[str]) → List[List[float]]: 批量嵌入文档
-    - embed_query(text: str) → List[float]: 嵌入单个查询
-    """
+    """LangChain-compatible DashScope embeddings client."""
 
     def __init__(
         self,
@@ -23,109 +20,90 @@ class DashScopeEmbeddings(Embeddings):
         base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1",
         model: str = "text-embedding-v4",
         dimensions: int = 1024,
-    ):
-        """
-        初始化 DashScope Embeddings
-        
-        Args:
-            api_key: DashScope API Key
-            model: 嵌入模型名称
-            dimensions: 向量维度
-        """
+    ) -> None:
         if not api_key or api_key == "your-api-key-here":
-            raise ValueError("请设置环境变量 DASHSCOPE_API_KEY")
-        
-        self.client = OpenAI(
-            api_key=api_key,
-            base_url=base_url,
-        )
+            raise ValueError("Please configure DASHSCOPE_API_KEY or DASHSCOPE_EMBEDDING_API_KEY")
+
+        self.client = OpenAI(api_key=api_key, base_url=base_url)
         self.model = model
         self.dimensions = dimensions
-        
-        # 打印初始化信息
+
         masked_key = self._mask_api_key(api_key)
         logger.info(
-            f"DashScope Embeddings 初始化完成 - "
-            f"模型: {model}, 维度: {dimensions}, API Key: {masked_key}"
+            "DashScope embeddings initialized, model={}, dimensions={}, api_key={}",
+            model,
+            dimensions,
+            masked_key,
         )
 
     @staticmethod
     def _mask_api_key(api_key: str) -> str:
-        """掩码 API Key 用于日志"""
         if len(api_key) > 8:
             return f"{api_key[:8]}...{api_key[-4:]}"
         return "***"
 
     def embed_documents(self, texts: List[str]) -> List[List[float]]:
-        """
-        批量嵌入文档列表 (LangChain 标准接口)
-        
-        Args:
-            texts: 文本列表
-            
-        Returns:
-            List[List[float]]: 嵌入向量列表
-        """
         if not texts:
             return []
-        
+
         try:
-            logger.info(f"批量嵌入 {len(texts)} 个文档")
-            
-            # 批量调用 API
             response = self.client.embeddings.create(
                 model=self.model,
                 input=texts,
                 dimensions=self.dimensions,
-                encoding_format="float"
+                encoding_format="float",
             )
-            
-            embeddings = [item.embedding for item in response.data]
-            logger.debug(f"批量嵌入完成, 维度: {len(embeddings[0])}")
-            
-            return embeddings
-            
-        except Exception as e:
-            logger.error(f"批量嵌入失败: {e}")
-            raise RuntimeError(f"批量嵌入失败: {e}") from e
+            return [item.embedding for item in response.data]
+        except Exception as exc:
+            logger.error("Batch embedding failed: {}", exc)
+            raise RuntimeError(f"Batch embedding failed: {exc}") from exc
 
     def embed_query(self, text: str) -> List[float]:
-        """
-        嵌入单个查询文本 (LangChain 标准接口)
-        
-        Args:
-            text: 查询文本
-            
-        Returns:
-            List[float]: 嵌入向量
-        """
         if not text or not text.strip():
-            raise ValueError("查询文本不能为空")
-        
+            raise ValueError("Query text cannot be empty")
+
         try:
-            logger.debug(f"嵌入查询, 长度: {len(text)} 字符")
-            
             response = self.client.embeddings.create(
                 model=self.model,
                 input=text,
                 dimensions=self.dimensions,
-                encoding_format="float"
+                encoding_format="float",
             )
-            
-            embedding = response.data[0].embedding
-            logger.debug(f"查询嵌入完成, 维度: {len(embedding)}")
-            
-            return embedding
-            
-        except Exception as e:
-            logger.error(f"查询嵌入失败: {e}")
-            raise RuntimeError(f"查询嵌入失败: {e}") from e
+            return response.data[0].embedding
+        except Exception as exc:
+            logger.error("Query embedding failed: {}", exc)
+            raise RuntimeError(f"Query embedding failed: {exc}") from exc
 
 
-# 全局单例
-vector_embedding_service = DashScopeEmbeddings(
-    api_key=config.dashscope_embedding_api_key or config.dashscope_api_key,
-    base_url=config.dashscope_embedding_api_base,
-    model=config.dashscope_embedding_model,
-    dimensions=1024
-)
+class LazyDashScopeEmbeddings(Embeddings):
+    """Lazy wrapper that delays API key validation until the first request."""
+
+    def __init__(self) -> None:
+        self._client: DashScopeEmbeddings | None = None
+
+    def _resolve(self) -> DashScopeEmbeddings:
+        if self._client is None:
+            api_key = config.dashscope_embedding_api_key or config.dashscope_api_key
+            self._client = DashScopeEmbeddings(
+                api_key=api_key,
+                base_url=config.dashscope_embedding_api_base,
+                model=config.dashscope_embedding_model,
+                dimensions=1024,
+            )
+        return self._client
+
+    def embed_documents(self, texts: List[str]) -> List[List[float]]:
+        return self._resolve().embed_documents(texts)
+
+    def embed_query(self, text: str) -> List[float]:
+        return self._resolve().embed_query(text)
+
+
+_vector_embedding_service: LazyDashScopeEmbeddings | None = None
+
+
+def get_vector_embedding_service() -> LazyDashScopeEmbeddings:
+    global _vector_embedding_service
+    if _vector_embedding_service is None:
+        _vector_embedding_service = LazyDashScopeEmbeddings()
+    return _vector_embedding_service
