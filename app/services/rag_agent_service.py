@@ -8,6 +8,7 @@ from typing import Annotated, Any, AsyncGenerator, Dict, Sequence
 
 from langchain.agents import create_agent
 from langchain_core.messages import (
+    AIMessage,
     BaseMessage,
     HumanMessage,
     RemoveMessage,
@@ -234,12 +235,28 @@ class RagAgentService:
             请根据用户的问题，灵活使用可用工具，提供高质量的帮助。
         """).strip()
 
-    def _build_messages(self, question: str) -> list[BaseMessage]:
+    def _build_messages(self, question: str, session_id: str = "") -> list[BaseMessage]:
         memory_context = entity_memory_service.build_context_block()
-        return [
+        messages: list[BaseMessage] = [
             SystemMessage(content=f"{self.system_prompt}\n\n{memory_context}"),
-            HumanMessage(content=question),
         ]
+
+        if session_id:
+            persisted_history = conversation_history_service.get_messages(session_id)
+            if persisted_history and persisted_history[-1].get("role") == "user":
+                if persisted_history[-1].get("content") == question:
+                    persisted_history = persisted_history[:-1]
+            for item in persisted_history[-12:]:
+                content = item.get("content") or ""
+                if not content:
+                    continue
+                if item.get("role") == "user":
+                    messages.append(HumanMessage(content=content))
+                elif item.get("role") == "assistant":
+                    messages.append(AIMessage(content=content))
+
+        messages.append(HumanMessage(content=question))
+        return messages
 
     async def query(
         self,
@@ -263,11 +280,7 @@ class RagAgentService:
 
             logger.info(f"[会话 {session_id}] RAG Agent 收到查询（非流式）: {question}")
 
-            # 构建消息列表（系统提示 + 用户问题）
-            messages = [
-                SystemMessage(content=f"{self.system_prompt}\n\n{entity_memory_service.build_context_block()}"),
-                HumanMessage(content=question)
-            ]
+            messages = self._build_messages(question, session_id)
 
             # 构建 Agent 输入
             agent_input = {"messages": messages}
@@ -332,11 +345,7 @@ class RagAgentService:
 
             logger.info(f"[会话 {session_id}] RAG Agent 收到查询（流式）: {question}")
 
-            # 构建消息列表（系统提示 + 用户问题）
-            messages = [
-                SystemMessage(content=f"{self.system_prompt}\n\n{entity_memory_service.build_context_block()}"),
-                HumanMessage(content=question)
-            ]
+            messages = self._build_messages(question, session_id)
 
             # 构建 Agent 输入
             agent_input = {"messages": messages}

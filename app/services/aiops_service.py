@@ -79,7 +79,7 @@ class ReviewAgentService:
     ) -> AsyncGenerator[Dict[str, Any], None]:
         """Run the problem-solving workflow for a user question."""
 
-        task = self._build_review_task(question)
+        task = self._build_review_task(question, session_id=session_id)
         async for event in self.execute(task, session_id=session_id):
             yield event
 
@@ -163,10 +163,12 @@ class ReviewAgentService:
                 "message": f"问题解决流程出错: {exc}",
             }
 
-    def _build_review_task(self, question: str) -> str:
+    def _build_review_task(self, question: str, session_id: str = "") -> str:
         problem = question.strip() or "请结合当前会话和知识库，分析用户遇到的学习或技术问题并给出解决方案。"
         memory_context = entity_memory_service.build_context_block()
         problem = f"用户长期偏好与习惯记忆：\n{memory_context}\n\n用户问题：\n{problem}"
+        recent_history = self._format_recent_history(session_id)
+        problem = f"用户长期偏好与习惯记忆：\n{memory_context}\n\n最近会话历史：\n{recent_history}\n\n用户问题：\n{question.strip() or problem}"
         return dedent(
             f"""
             你是 Review Agent，需要帮助用户解决个人学习或技术问题。
@@ -194,6 +196,20 @@ class ReviewAgentService:
         if final_state and final_state.values:
             return dict(final_state.values)
         return {}
+
+    def _format_recent_history(self, session_id: str) -> str:
+        if not session_id:
+            return "暂无。"
+        messages = conversation_history_service.get_messages(session_id)
+        if not messages:
+            return "暂无。"
+        lines = []
+        for item in messages[-8:]:
+            role = "用户" if item.get("role") == "user" else "助手"
+            content = " ".join((item.get("content") or "").split())
+            if content:
+                lines.append(f"{role}: {content[:300]}")
+        return "\n".join(lines) if lines else "暂无。"
 
     async def _ensure_session_title(self, session_id: str, question: str, answer: str) -> None:
         if not conversation_history_service.should_generate_title(session_id):
