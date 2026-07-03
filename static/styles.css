@@ -1163,3 +1163,196 @@ body {
         right: 0;
     }
 }
+
+/* Theme support */
+body[data-theme="light"] {
+    --app-bg: #ffffff;
+    --surface: #ffffff;
+    --surface-soft: #f8fafd;
+    --sidebar-bg: #e8f0fe;
+    --border: #dadce0;
+    --text: #202124;
+    --muted: #5f6368;
+    --muted-light: #9aa0a6;
+    --hover: #f1f3f4;
+    --user-bubble: #e8eaed;
+    --assistant-bubble: #ffffff;
+    --code-bg: #f1f3f4;
+    --pre-bg: #f8f9fa;
+    --shadow: rgba(60, 64, 67, 0.15);
+    --accent: #1a73e8;
+}
+
+body[data-theme="dark"] {
+    --app-bg: #111318;
+    --surface: #171a21;
+    --surface-soft: #20242d;
+    --sidebar-bg: #1d2430;
+    --border: #303642;
+    --text: #e8eaed;
+    --muted: #bdc1c6;
+    --muted-light: #8f97a3;
+    --hover: #262b35;
+    --user-bubble: #2a303b;
+    --assistant-bubble: #171a21;
+    --code-bg: #252b35;
+    --pre-bg: #1d222b;
+    --shadow: rgba(0, 0, 0, 0.35);
+    --accent: #8ab4f8;
+}
+
+body[data-theme] {
+    background: var(--app-bg);
+    color: var(--text);
+}
+
+body[data-theme] .main-content,
+body[data-theme] .chat-messages,
+body[data-theme] .chat-input-container {
+    background: var(--app-bg);
+}
+
+body[data-theme] .sidebar {
+    background: var(--sidebar-bg);
+    border-right-color: var(--border);
+}
+
+body[data-theme] .sidebar-header,
+body[data-theme] .dropdown-header {
+    border-color: var(--border);
+}
+
+body[data-theme] .sidebar-title,
+body[data-theme] .new-chat-btn,
+body[data-theme] .sidebar-btn,
+body[data-theme] .history-item-title,
+body[data-theme] .message-content,
+body[data-theme] .message-input,
+body[data-theme] .dropdown-item-main,
+body[data-theme] .tools-menu-item,
+body[data-theme] .detail-item {
+    color: var(--text);
+}
+
+body[data-theme] .history-header,
+body[data-theme] .history-item-delete,
+body[data-theme] .tools-btn,
+body[data-theme] .file-btn,
+body[data-theme] .mode-selector-btn,
+body[data-theme] .dropdown-item-sub,
+body[data-theme] .loading-subtext {
+    color: var(--muted);
+}
+
+body[data-theme] .new-chat-btn:hover,
+body[data-theme] .sidebar-btn:hover,
+body[data-theme] .history-item:hover,
+body[data-theme] .tools-btn:hover,
+body[data-theme] .file-btn:hover,
+body[data-theme] .tools-menu-item:hover,
+body[data-theme] .dropdown-item:hover,
+body[data-theme] .send-btn-circle:hover {
+    background: var(--hover);
+    color: var(--text);
+}
+
+body[data-theme] .tools-menu,
+body[data-theme] .mode-dropdown,
+body[data-theme] .input-wrapper {
+    background: var(--surface);
+    border-color: var(--border);
+    box-shadow: 0 2px 10px var(--shadow);
+}
+
+body[data-theme] .message.user .message-content,
+body[data-theme] .send-btn-circle {
+    background: var(--user-bubble);
+    color: var(--text);
+}
+
+body[data-theme] .message.assistant .message-content {
+    background: var(--assistant-bubble);
+    color: var(--text);
+}
+
+body[data-theme] .message-time,
+body[data-theme] .message-input::placeholder {
+    color: var(--muted-light);
+}
+
+body[data-theme] .message-content h1,
+body[data-theme] .message-content h2,
+body[data-theme] .message-content th,
+body[data-theme] .message-content td,
+body[data-theme] .message-content pre {
+    border-color: var(--border);
+}
+
+body[data-theme] .message-content code {
+    background: var(--code-bg);
+    color: var(--text);
+}
+
+body[data-theme] .message-content pre,
+body[data-theme] .message-content th,
+body[data-theme] .details-content,
+body[data-theme] .detail-item {
+    background: var(--pre-bg);
+}
+
+body[data-theme] .message-content blockquote {
+    border-left-color: var(--border);
+    color: var(--muted);
+}
+
+body[data-theme] .message-content a,
+body[data-theme] .welcome-greeting,
+body[data-theme] .welcome-message,
+body[data-theme] .details-toggle,
+body[data-theme] .detail-item strong,
+body[data-theme] .loading-text {
+    color: var(--accent);
+}
+
+body[data-theme] .details-content {
+    border-color: rgba(26, 115, 232, 0.25);
+}
+
+body[data-theme] .loading-content {
+    background: var(--surface);
+    color: var(--text);
+}
+
+.theme-toggle-btn {
+    position: absolute;
+    top: 16px;
+    right: 122px;
+    width: 42px;
+    height: 42px;
+    border: 1px solid var(--border, #dadce0);
+    border-radius: 50%;
+    background: var(--surface, #ffffff);
+    color: var(--muted, #5f6368);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+    z-index: 100;
+    box-shadow: 0 2px 8px var(--shadow, rgba(60, 64, 67, 0.15));
+}
+
+.theme-toggle-btn:hover {
+    color: var(--text, #202124);
+    background: var(--hover, #f1f3f4);
+}
+
+.theme-icon {
+    width: 20px;
+    height: 20px;
+}
+
+body[data-theme="light"] .theme-icon-sun,
+body[data-theme="dark"] .theme-icon-moon {
+    display: none;
+}

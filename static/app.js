@@ -5,9 +5,11 @@
         this.sessionId = this.generateSessionId();
         this.isStreaming = false;
         this.currentChatHistory = [];
+        this.theme = localStorage.getItem('review_agent_theme') || 'light';
 
         this.initializeElements();
         this.bindEvents();
+        this.applyTheme();
         this.updateUI();
     }
 
@@ -26,11 +28,13 @@
         this.chatMessages = document.getElementById('chatMessages');
         this.welcomeGreeting = document.getElementById('welcomeGreeting');
         this.loadingOverlay = document.getElementById('loadingOverlay');
+        this.themeToggleBtn = document.getElementById('themeToggleBtn');
     }
 
     bindEvents() {
         this.newChatBtn?.addEventListener('click', () => this.newChat());
         this.reviewBtn?.addEventListener('click', () => this.triggerReview());
+        this.themeToggleBtn?.addEventListener('click', () => this.toggleTheme());
         this.sendButton?.addEventListener('click', () => this.sendMessage());
         this.messageInput?.addEventListener('keydown', (event) => {
             if (event.key === 'Enter' && !event.shiftKey) {
@@ -70,6 +74,18 @@
 
     generateSessionId() {
         return `session_${Math.random().toString(36).slice(2, 10)}_${Date.now()}`;
+    }
+
+    applyTheme() {
+        document.body.dataset.theme = this.theme;
+        this.themeToggleBtn?.setAttribute('aria-label', this.theme === 'dark' ? '切换到亮色模式' : '切换到暗色模式');
+        this.themeToggleBtn?.setAttribute('title', this.theme === 'dark' ? '切换到亮色模式' : '切换到暗色模式');
+    }
+
+    toggleTheme() {
+        this.theme = this.theme === 'dark' ? 'light' : 'dark';
+        localStorage.setItem('review_agent_theme', this.theme);
+        this.applyTheme();
     }
 
     updateUI() {
@@ -177,12 +193,12 @@
                 content += message.data || '';
             } else if (message.type === 'plan') {
                 const steps = Array.isArray(message.plan) ? message.plan : [];
-                content += `\n\n## 执行计划\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n') || message.message || ''}`;
+                content += `\n\n## 执行计划\n${steps.map((step, index) => `${index + 1}. ${this.stripLeadingNumber(step)}`).join('\n') || message.message || ''}`;
             } else if (message.type === 'analysis') {
                 content += `\n\n## 问题分析\n${message.data || message.analysis || ''}`;
             } else if (message.type === 'solution_plan') {
                 const steps = Array.isArray(message.data) ? message.data : (message.solution_plan || []);
-                content += `\n\n## 解决方案\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}`;
+                content += `\n\n## 解决方案\n${steps.map((step, index) => `${index + 1}. ${this.stripLeadingNumber(step)}`).join('\n')}`;
             } else if (message.type === 'step_complete') {
                 content += `\n\n- ${message.message || '步骤完成'}：${message.current_step || ''}`;
             } else if (message.type === 'status') {
@@ -300,6 +316,10 @@
         } catch {
             return this.escapeHtml(content);
         }
+    }
+
+    stripLeadingNumber(step) {
+        return String(step || '').replace(/^\s*(?:\d+[\.\、\)]\s*)+/, '').trim();
     }
 
     highlightCodeBlocks(container) {
